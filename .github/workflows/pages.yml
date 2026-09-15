@@ -38,6 +38,7 @@ jobs:
           VITE_STATIC_HOSTING: github-pages
           VITE_INVENTORY_SPREADSHEET_ID: ${{ vars.INVENTORY_SPREADSHEET_ID }}
           VITE_SALES_ASSISTANT_API_URL: ${{ vars.SALES_ASSISTANT_API_URL }}
+          VITE_CONCIERGE_API_URL: ${{ vars.CONCIERGE_API_URL }}
         run: npm run build:pages
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

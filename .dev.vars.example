@@ -1,0 +1,4 @@
+# Copy to .dev.vars and fill this locally. Never share or commit the real key.
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4.1-mini
+CONCIERGE_ALLOWED_ORIGINS=

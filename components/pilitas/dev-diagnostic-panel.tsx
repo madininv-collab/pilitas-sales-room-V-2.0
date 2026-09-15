@@ -8,11 +8,10 @@ interface DevDiagnosticPanelProps {
 }
 
 export function DevDiagnosticPanel({ selectedUnitId }: DevDiagnosticPanelProps) {
-  // Never render in production builds
-  if (!import.meta.env.DEV) {
-    return null;
-  }
+  return import.meta.env.DEV ? <DiagnosticContent selectedUnitId={selectedUnitId} /> : null;
+}
 
+function DiagnosticContent({ selectedUnitId }: DevDiagnosticPanelProps) {
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({
     width: typeof window !== "undefined" ? window.innerWidth : 0,
     height: typeof window !== "undefined" ? window.innerHeight : 0,

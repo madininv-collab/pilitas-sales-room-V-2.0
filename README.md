@@ -2,6 +2,10 @@
 
 Sala de ventas bilingüe con inventario, planos, recorridos y asistente local.
 
+## Concierge visual con OpenAI
+
+La interfaz ahora integra selección, resaltado, planos, galerías, visitas guiadas y narración con la voz del navegador. El gateway `/api/concierge` conecta OpenAI desde el servidor y mantiene un asistente local de respaldo. Consulta [activación, pruebas y límites](docs/concierge-openai.md). La antigua API de respuestas de texto descrita más abajo se conserva como referencia histórica; el concierge visual usa `CONCIERGE_API_URL`.
+
 ## Desarrollo
 
 Requiere Node.js 22.13+ y npm 11. Scripts compatibles con Windows, macOS y Linux, sin Bash.

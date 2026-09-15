@@ -40,8 +40,11 @@ import { copy } from "@/lib/pilitas/i18n";
 import { residenceName, residenceEyebrow, residenceDescription, formatPrice, statusLabel, statusClass } from "@/lib/pilitas/format";
 import { ZoomablePlan } from "@/components/pilitas/zoomable-plan";
 import { useInventory } from "@/hooks/use-inventory";
-import { answerQuestion } from "@/lib/pilitas/assistant";
-import { askRemoteAssistant } from "@/lib/pilitas/remote-assistant";
+import { useConcierge } from "@/hooks/use-concierge";
+import type { ActiveHighlight } from "@/lib/concierge";
+import { useVoiceInput } from "@/hooks/use-voice-input";
+import { ConciergeOverlayControls } from "@/components/pilitas/concierge-overlay-controls";
+
 import { whatsappUrl } from "@/lib/pilitas/contact";
 import { assetPath } from "@/lib/pilitas/asset-path";
 import { DevDiagnosticPanel } from "@/components/pilitas/dev-diagnostic-panel";
@@ -83,6 +86,8 @@ export default function Home() {
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [renderNoticeVisible, setRenderNoticeVisible] = useState(true);
   const [conciergeOpen, setConciergeOpen] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState(false);
+  const [activeHighlight, setActiveHighlight] = useState<ActiveHighlight | null>(null);
   const [message, setMessage] = useState("");
   const [chat, setChat] = useState<ChatItem[]>([
     {
@@ -434,17 +439,151 @@ export default function Home() {
     if (direction) changeGeneralPlan(direction);
   }
 
+  const concierge = useConcierge({
+    residences,
+    history: chat,
+    selectedId,
+    view,
+    exploring,
+    inventoryOpen,
+    mapOpen,
+    interiorOpen,
+    experienceView,
+    selectedAmenityId,
+    generalPlansOpen,
+    generalPlanIndex,
+    totalGeneralPlans: generalPlans.length,
+    planView,
+    galleryIndex,
+    totalGalleryImages: activeGallery.length,
+    activeHighlight,
+    isTyping: message.trim().length > 0,
+    language,
+    currency,
+    mxnPerUsd,
+    syncStatus,
+    updatedAt,
+    voiceInputAvailable: typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window),
+    voiceOutputAvailable: ttsEnabled && typeof window !== "undefined" && "speechSynthesis" in window,
+    selectResidence: (id) => {
+      setInteriorOpen(false);
+      setGeneralPlansOpen(false);
+      setMapOpen(false);
+      selectResidence(id);
+    },
+    setFacade: (facade) => {
+      if (facade !== view) changeView(facade);
+      setExploring(true);
+    },
+    openInventory: () => { setExploring(true); setInventoryOpen(true); },
+    closeInventory: () => setInventoryOpen(false),
+    openFloorPlan: (id, viewMode) => {
+      setGeneralPlansOpen(false); setMapOpen(false);
+      const visibleInCurrentView = hotspots[view].some((zone) => zone.id === id);
+      if (!visibleInCurrentView) {
+        setView(view === "front" ? "rear" : "front");
+      }
+      setSelectedId(id);
+      setSelectedAmenityId(null);
+      setPlanView(viewMode ?? "color");
+      setRenderNoticeVisible(true);
+      setExperienceView("plan");
+      setInteriorOpen(true);
+      setExploring(true);
+      setInventoryOpen(false);
+    },
+    closeExperience: () => {
+      closeExperience();
+      setActiveHighlight(null);
+    },
+    showAmenity: (id) => { setGeneralPlansOpen(false); setMapOpen(false); openAmenity(id); },
+    openTour: (id) => {
+      setGeneralPlansOpen(false); setMapOpen(false);
+      setSelectedId(id);
+      setSelectedAmenityId(null);
+      setRenderNoticeVisible(true);
+      setExperienceView("tour");
+      setInteriorOpen(true);
+      setExploring(true);
+      setInventoryOpen(false);
+    },
+    openMap: () => {
+      setInteriorOpen(false); setGeneralPlansOpen(false);
+      setInventoryOpen(false);
+      setMapOpen(true);
+    },
+    closeMap: () => {
+      setMapOpen(false);
+    },
+    openGeneralPlans: (idx) => {
+      setInteriorOpen(false);
+      setInventoryOpen(false);
+      setMapOpen(false);
+      if (typeof idx === "number" && idx >= 0 && idx < generalPlans.length) {
+        setGeneralPlanIndex(idx);
+      }
+      setGeneralPlansOpen(true);
+    },
+    setGeneralPlanIndex: (idx) => {
+      if (idx >= 0 && idx < generalPlans.length) {
+        setGeneralPlanIndex(idx);
+      }
+    },
+    closeGeneralPlans: () => {
+      setGeneralPlansOpen(false);
+      setActiveHighlight(null);
+    },
+    setPlanView: (viewMode) => {
+      setPlanView(viewMode);
+    },
+    openInteriorGallery: (id, idx) => {
+      selectResidence(id);
+      setExperienceView("interior");
+      if (typeof idx === "number") setGalleryIndex(idx);
+      setInteriorOpen(true);
+    },
+    setGalleryIndex: (idx) => {
+      setGalleryIndex(idx);
+    },
+    setHighlight: (h) => {
+      if (h.targetType === "residence") {
+        const id = h.targetId as UnitId;
+        if (residences.some(unit => unit.id === id) && !interiorOpen) selectResidence(id);
+      }
+      setActiveHighlight(h);
+    },
+    clearHighlight: () => {
+      setActiveHighlight(null);
+    },
+    closeTour: () => {
+      setInteriorOpen(false);
+      setActiveHighlight(null);
+    },
+    closeAmenity: () => {
+      setSelectedAmenityId(null);
+      setInteriorOpen(false);
+      setActiveHighlight(null);
+    },
+    setLanguage,
+    setCurrency,
+    appendChatMessage: (author, text) => {
+      setChat((items) => [...items.slice(-39), { author, text }]);
+    },
+  });
+
   async function ask(raw: string) {
-    const clean = raw.trim().slice(0, 1000);
-    if (!clean) return;
-    const context = { residences, selectedId, language, currency, mxnPerUsd, isCurrent: syncStatus === "synced" };
-    setChat((items) => [...items.slice(-39), { author: "visitor", text: clean }]);
+    if (!raw.trim()) return;
     setMessage("");
     setConciergeOpen(true);
-    const answer = await askRemoteAssistant(clean, context)
-      ?? answerQuestion(clean, context);
-    setChat((items) => [...items.slice(-39), { author: "concierge", text: answer }]);
+    await concierge.ask(raw);
   }
+  const voiceInput = useVoiceInput({ language, onText: text => { void ask(text); }, beforeListen: concierge.stopPresentation });
+  const latestNarration = [...chat].reverse().find(item => item.author === "concierge")?.text ?? "";
+  const overlayControls = <ConciergeOverlayControls language={language} text={latestNarration}
+    busy={concierge.isBusy || concierge.directorStatus.state === "presenting"}
+    onStop={concierge.stopPresentation} onAsk={ask} voiceEnabled={ttsEnabled}
+    onToggleVoice={() => setTtsEnabled(value => !value)} onMicrophone={voiceInput.toggle}
+    listening={voiceInput.listening} microphoneStatus={voiceInput.status} />;
 
   function submitQuestion(event: FormEvent) {
     event.preventDefault();
@@ -462,7 +601,14 @@ export default function Home() {
 
   return (
     <Dialog open={mapOpen} onOpenChange={setMapOpen}>
-      <main
+      <main onPointerDownCapture={(event) => {
+        const target = event.target as HTMLElement;
+        if (!target.closest(".cinematic-concierge, .concierge-overlay-controls, .concierge-launch")) concierge.notifyManualNavigation();
+      }}
+        onKeyDownCapture={(event) => {
+          const target = event.target as HTMLElement;
+          if (event.key === "Escape" || (["Enter", " ", "ArrowLeft", "ArrowRight"].includes(event.key) && !target.closest(".cinematic-concierge, .concierge-overlay-controls, .concierge-launch"))) concierge.notifyManualNavigation();
+        }}
         className={[
           "cinematic-room",
           `view-${view}`,
@@ -534,6 +680,7 @@ export default function Home() {
                       "unit-zone",
                       point.id.startsWith("PH") ? "is-penthouse-zone" : "",
                       selectedId === point.id ? "is-selected" : "",
+                      activeHighlight?.targetType === "residence" && activeHighlight.targetId === point.id ? "is-concierge-highlighted" : "",
                       statusClass(unit.status),
                     ].join(" ")}
                     style={{
@@ -562,7 +709,7 @@ export default function Home() {
                   <button
                     type="button"
                     key={`${view}-${point.id}`}
-                    className={`unit-zone amenity-zone amenity-zone--${point.id}`}
+                    className={`unit-zone amenity-zone amenity-zone--${point.id} ${activeHighlight?.targetType === "amenity" && activeHighlight.targetId === point.id ? "is-concierge-highlighted" : ""}`}
                     style={{
                       left: `${point.x}%`,
                       top: `${point.y}%`,
@@ -615,14 +762,14 @@ export default function Home() {
             </button>
 
             <div className="header-controls">
-              <button type="button" className="language-switch" onClick={toggleLanguage} aria-label={t.languageLabel}>
+              <button type="button" className={`language-switch ${activeHighlight?.targetType === "control" && activeHighlight.targetId === "language" ? "is-concierge-highlighted" : ""}`} onClick={toggleLanguage} aria-label={t.languageLabel}>
                 <Languages />
                 <strong>{language.toUpperCase()}</strong>
                 <span>{language === "es" ? "EN" : "ES"}</span>
               </button>
               <button
                 type="button"
-                className="currency-switch"
+                className={`currency-switch ${activeHighlight?.targetType === "control" && activeHighlight.targetId === "currency" ? "is-concierge-highlighted" : ""}`}
                 onClick={() => setCurrency((current) => current === "MXN" ? "USD" : "MXN")}
                 aria-label={t.currencyLabel}
               >
@@ -633,7 +780,7 @@ export default function Home() {
               <DialogTrigger asChild>
                 <button
                   type="button"
-                  className="map-switch"
+                  className={`map-switch ${activeHighlight?.targetType === "control" && activeHighlight.targetId === "map" ? "is-concierge-highlighted" : ""}`}
                   aria-label={t.mapLabel}
                   title={t.mapLabel}
                   onClick={() => setInventoryOpen(false)}
@@ -644,7 +791,7 @@ export default function Home() {
               </DialogTrigger>
               <button
                 type="button"
-                className="plans-switch"
+                className={`plans-switch ${activeHighlight?.targetType === "control" && activeHighlight.targetId === "general_plans" ? "is-concierge-highlighted" : ""}`}
                 aria-label={t.generalPlansAria}
                 title={t.generalPlansAria}
                 aria-haspopup="dialog"
@@ -870,7 +1017,7 @@ export default function Home() {
           >
             <button
               type="button"
-              className="inventory-handle"
+              className={`inventory-handle ${activeHighlight?.targetType === "control" && activeHighlight.targetId === "inventory" ? "is-concierge-highlighted" : ""}`}
               onClick={() => setInventoryOpen((current) => !current)}
               aria-expanded={inventoryOpen}
               tabIndex={exploring ? 0 : -1}
@@ -960,7 +1107,7 @@ export default function Home() {
             <aside className="cinematic-concierge" aria-label={t.salesAssistant}>
               <div className="concierge-top">
                 <span><Sparkles /></span>
-                <div><strong>{t.salesAssistant}</strong><small>{language === "es" ? "Asistente automático · no envía solicitudes" : "Automated assistant · requests are not sent"}</small></div>
+                <div><strong>{t.salesAssistant}</strong><small>{concierge.providerMode === "openai" ? "OpenAI" : concierge.providerMode === "connecting" ? (language === "es" ? "Consultando…" : "Thinking…") : concierge.providerMode === "fallback" ? (language === "es" ? "IA no disponible · asistente local" : "AI unavailable · local assistant") : (language === "es" ? "Asistente local" : "Local assistant")}</small></div>
                 <button type="button" onClick={() => setConciergeOpen(false)} aria-label={t.closeConcierge}><X /></button>
               </div>
               <div className="concierge-log" aria-live="polite">
@@ -976,6 +1123,11 @@ export default function Home() {
                 {contacts.bookingUrl && <a className="sales-contact" href={contacts.bookingUrl} target="_blank" rel="noopener noreferrer">{language === "es" ? "Agendar cita" : "Book a visit"}</a>}
               </div>
               <div className="concierge-prompts">
+                <button type="button" aria-pressed={ttsEnabled} onClick={() => setTtsEnabled(value => !value)}>{ttsEnabled ? (language === "es" ? "Silenciar voz" : "Mute voice") : (language === "es" ? "Activar voz" : "Enable voice")}</button>
+                <button type="button" onClick={voiceInput.toggle}>{voiceInput.listening ? (language === "es" ? "Dejar de escuchar" : "Stop listening") : (language === "es" ? "Hablar" : "Speak")}</button>
+                <button type="button" onClick={() => { setExploring(true); void concierge.startPresentation(); }}>{language === "es" ? "Iniciar visita guiada" : "Start guided tour"}</button>
+                <button type="button" onClick={concierge.stopPresentation}>{language === "es" ? "Detener" : "Stop"}</button>
+                <span role="status">{voiceInput.status}</span>
                 <button type="button" onClick={() => ask(language === "es" ? "¿Cuál tiene mejor vista?" : "Which residence has the best view?")}>{t.betterView}</button>
                 <button type="button" onClick={() => ask(language === "es" ? "Compara 301 y 302" : "Compare 301 and 302")}>{t.compare}</button>
                 <button type="button" onClick={() => ask(language === "es" ? "¿Cuál es el esquema de pago?" : "What are the payment options?")}>{t.payment}</button>
@@ -1007,6 +1159,7 @@ export default function Home() {
           onClose={closeExperience}
           onCancel={closeExperience}
         >
+          {overlayControls}
           {interiorOpen && (selected || selectedAmenity) && (
             <>
               <div
@@ -1035,7 +1188,7 @@ export default function Home() {
                           src={assetPath(image)}
                           alt={index === galleryIndex ? `${activeExperienceName} · ${index + 1}` : ""}
                           interactionLabel={t.zoomImage}
-                          imageClassName="interior-image"
+                          imageClassName={`interior-image ${activeHighlight?.targetId === (selectedAmenityId ?? selectedId) ? "is-concierge-highlighted" : ""}`}
                           viewportClassName="interior-zoom-viewport"
                           active={index === galleryIndex}
                           loading={index === 0 ? "eager" : "lazy"}
@@ -1087,7 +1240,7 @@ export default function Home() {
                         <span>{t.downloadPlan}</span>
                       </a>
                     </div>
-                    <div className="floor-plan-canvas">
+                    <div className={`floor-plan-canvas ${activeHighlight?.targetId === "floor_plan_canvas" || activeHighlight?.targetType === "plan_region" ? "is-concierge-highlighted" : ""}`}>
                       <ZoomablePlan
                         key={floorPlanFor(selected.id, planView)}
                         src={assetPath(floorPlanFor(selected.id, planView))}
@@ -1278,6 +1431,7 @@ export default function Home() {
           onClose={closeGeneralPlans}
           onCancel={closeGeneralPlans}
         >
+          {overlayControls}
           <div
             className="general-plan-stage"
             onPointerDown={beginGeneralPlanSwipe}
@@ -1364,6 +1518,7 @@ export default function Home() {
         </dialog>
 
         <DialogContent className="location-dialog">
+          {overlayControls}
           <DialogHeader className="location-dialog-header">
             <span className="location-dialog-kicker"><MapPin /> {t.mapLabel}</span>
             <DialogTitle>{t.mapTitle}</DialogTitle>

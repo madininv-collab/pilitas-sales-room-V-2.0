@@ -4731,3 +4731,23 @@ input:focus-visible {
     transform: none;
   }
 }
+/* Concierge focus stays aligned to the existing architectural hit areas. */
+.is-concierge-highlighted {
+  outline: 3px solid #dceca4 !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 24px 6px rgba(185, 220, 85, .5) !important;
+}
+.unit-zone.is-concierge-highlighted { background: rgba(185, 220, 85, .35) !important; }
+.concierge-overlay-controls {
+  position: absolute; bottom: 14px; right: 14px; z-index: 40;
+  width: min(350px, calc(100% - 28px)); padding: 10px 12px;
+  background: rgba(15, 20, 16, .96); color: #f4f0e8;
+  border: 1px solid rgba(185, 220, 85, .45); border-radius: 12px;
+  font-size: 12px; line-height: 1.5;
+}
+.concierge-overlay-controls summary { cursor: pointer; padding: 4px; }
+.concierge-overlay-controls p { max-height: 110px; overflow-y: auto; margin: 8px 0; }
+.concierge-overlay-controls button { min-height: 36px; padding: 6px 10px; cursor: pointer; }
+.concierge-overlay-controls > button { color: #dceca4; }
+.concierge-overlay-controls form { display: flex; gap: 6px; margin-top: 8px; }
+.concierge-overlay-controls input { min-width: 0; flex: 1; border: 1px solid #627050; border-radius: 5px; padding: 8px; }
