@@ -2,16 +2,31 @@
 
 Implementado en `pilitas-sales-room`. Se integró el motor de la carpeta hermana sin reemplazar el diseño de la sala actual.
 
-## Activar en Antigravity
+## Activar con Ollama Local (RTX 5080) — 100% Gratis y Offline
+
+Para correr la IA completamente en tu máquina con tu GPU sin pagar API de OpenAI:
+
+1. Instala Ollama desde [ollama.com](https://ollama.com) y descarga el modelo en tu terminal:
+   ```bash
+   ollama run qwen2.5:14b
+   ```
+2. En tu archivo `.dev.vars` (en la raíz del proyecto), activa las siguientes variables:
+   ```env
+   CONCIERGE_OPENAI_ENABLED=true
+   OPENAI_BASE_URL=http://localhost:11434/v1
+   OPENAI_MODEL=qwen2.5:14b
+   OPENAI_API_KEY=ollama
+   ```
+3. Ejecuta `npm run dev` y prueba en el chat del Concierge.
+
+## Activar con OpenAI en la Nube
 
 1. Copia `.dev.vars.example` a `.dev.vars` en la raíz de este proyecto.
-2. Completa `OPENAI_API_KEY` en ese archivo local. Está excluido de Git. No uses `VITE_` para la clave.
-3. Deja `OPENAI_MODEL=gpt-4.1-mini` o elige un modelo de tu cuenta compatible con Responses y salidas estructuradas.
-4. Reinicia `npm run dev`. El Worker local carga `.dev.vars`.
+2. Completa `OPENAI_API_KEY` con tu clave de OpenAI. Está excluido de Git. No uses `VITE_` para la clave.
+3. Deja `OPENAI_MODEL=gpt-4.1-mini` o `gpt-4o-mini` y asegúrate de no definir `OPENAI_BASE_URL` (o poner `https://api.openai.com/v1`).
+4. Inicia `npm run dev`. El Worker local carga `.dev.vars`.
 5. Abre el asistente y escribe: **«Muéstrame la residencia 401, ilumínala y después abre su plano y explícalo»**.
 6. El encabezado indicará **OpenAI** después de una respuesta válida. **Asistente local** indica que no hay clave; **IA no disponible · asistente local** indica que falló la petición o la validación.
-
-La conexión está implementada según [Responses y Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs). El [modelo predeterminado](https://developers.openai.com/api/docs/models/gpt-4.1-mini) admite ese formato.
 
 ## Qué controla
 

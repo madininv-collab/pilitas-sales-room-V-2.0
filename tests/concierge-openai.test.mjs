@@ -52,6 +52,30 @@ test("OpenAI gateway makes a real-format Responses call with server facts and va
   assert.ok(!JSON.stringify(payload).includes("test-secret"));
 });
 
+test("Ollama local gateway connects via OPENAI_BASE_URL to /chat/completions with structured response", async () => {
+  let calledUrl;
+  let sentBody;
+  const gateway = createConciergeGateway({ inventoryLoader: noInventory, fetcher: async (url, options) => {
+    calledUrl = url;
+    sentBody = JSON.parse(options.body);
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify(presentation) } }],
+    });
+  } });
+  const response = await gateway(request({ message: "Muestra la 401", context, history: [] }), {
+    OPENAI_BASE_URL: "http://localhost:11434/v1",
+    OPENAI_MODEL: "qwen2.5:14b",
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calledUrl, "http://localhost:11434/v1/chat/completions");
+  assert.equal(sentBody.model, "qwen2.5:14b");
+  assert.equal(sentBody.response_format.type, "json_object");
+  const payload = await response.json();
+  assert.equal(payload.providerMode, "openai");
+  assert.equal(payload.decision.kind, "presentation");
+  assert.equal(payload.decision.steps.length, 2);
+});
+
 test("gateway rejects malformed contexts and disallowed origins before calling OpenAI", async () => {
   let calls = 0;
   const gateway = createConciergeGateway({ inventoryLoader: noInventory, fetcher: async () => { calls++; return modelResponse(presentation); } });
@@ -82,6 +106,15 @@ test("without a key, gateway returns the local parser and does not claim live AI
   const payload = await response.json();
   assert.equal(payload.providerMode, "local_rules");
   assert.equal(payload.decision.kind, "action");
+});
+
+test("explicit spending lock prevents OpenAI requests even with a configured key", async () => {
+  let calls = 0;
+  const gateway = createConciergeGateway({ inventoryLoader: noInventory, fetcher: async () => { calls++; throw Error("must not call"); } });
+  const response = await gateway(request(), { OPENAI_API_KEY: "test-key", CONCIERGE_OPENAI_ENABLED: "false" });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).providerMode, "local_rules");
+  assert.equal(calls, 0);
 });
 
 test("remote provider falls back on malformed responses but never continues an aborted turn", async () => {

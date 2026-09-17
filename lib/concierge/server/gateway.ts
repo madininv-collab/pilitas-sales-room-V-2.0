@@ -8,8 +8,10 @@ import { initialResidences, generalPlans } from "../../pilitas/catalog";
 import { loadInventory } from "../../pilitas/inventory-source";
 
 export interface ConciergeEnvironment {
+  CONCIERGE_OPENAI_ENABLED?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  OPENAI_BASE_URL?: string;
   CONCIERGE_ALLOWED_ORIGINS?: string;
 }
 
@@ -101,7 +103,8 @@ export function createConciergeGateway(deps: { fetcher?: typeof fetch; inventory
       mxnPerUsd: inventory?.mxnPerUsd ?? 17.0427,
       syncStatus: inventory ? "synced" : "unavailable", updatedAt: inventory?.updatedAt ?? null,
     });
-    if (!env.OPENAI_API_KEY?.trim()) {
+    const hasLiveTarget = Boolean(env.OPENAI_API_KEY?.trim() || env.OPENAI_BASE_URL?.trim());
+    if (env.CONCIERGE_OPENAI_ENABLED === "false" || !hasLiveTarget) {
       const decision = await localParserProvider.interpret({ text: input.message, context, tools: TOOL_DESCRIPTORS });
       return reply({ providerMode: "local_rules", decision });
     }
@@ -112,7 +115,11 @@ export function createConciergeGateway(deps: { fetcher?: typeof fetch; inventory
     const timer = setTimeout(abort, 25_000);
     try {
       const decision = await requestOpenAIPresentation({ ...input, context }, {
-        apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, fetcher: deps.fetcher, signal: controller.signal,
+        apiKey: env.OPENAI_API_KEY || "ollama",
+        model: env.OPENAI_MODEL,
+        baseUrl: env.OPENAI_BASE_URL,
+        fetcher: deps.fetcher,
+        signal: controller.signal,
       });
       return reply({ providerMode: "openai", decision });
     } catch {

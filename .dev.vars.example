@@ -1,4 +1,15 @@
-# Copy to .dev.vars and fill this locally. Never share or commit the real key.
+# Copy to .dev.vars locally. Never share or commit secrets.
+
+# OPCION 1: Ollama Local en tu RTX 5080 (100% Gratis y Offline)
+# OPENAI_BASE_URL=http://localhost:11434/v1
+# OPENAI_MODEL=qwen2.5:14b
+# OPENAI_API_KEY=ollama
+# CONCIERGE_OPENAI_ENABLED=true
+
+# OPCION 2: OpenAI Cloud
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-4.1-mini
+CONCIERGE_OPENAI_ENABLED=true
+
 CONCIERGE_ALLOWED_ORIGINS=
+

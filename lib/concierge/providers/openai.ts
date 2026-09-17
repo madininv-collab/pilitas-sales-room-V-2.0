@@ -32,7 +32,7 @@ export const OPENAI_PRESENTATION_SCHEMA = {
 export async function requestOpenAIPresentation(input: {
   message: string; context: ConciergeContext;
   history: { author: "visitor" | "concierge"; text: string }[];
-}, options: { apiKey: string; model?: string; fetcher?: typeof fetch; signal?: AbortSignal }) {
+}, options: { apiKey: string; model?: string; baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }) {
   const store = createKnowledgeStore();
   const knowledge = store.getAll().filter(item => item.status === "VERIFIED");
   const guard = store.resolveCustomerQuery(input.message, input.context.project.language);
@@ -45,22 +45,74 @@ Use only listed tools and IDs. Close an open overlay before selecting a differen
 Never invent confirmed views, delivery dates, payment terms, legal guarantees, returns or reservations. A guard response, when supplied, is authoritative for that topic; preserve its uncertainty. Do not say messages were sent or appointments booked. Human contact happens via the visitor's contact buttons.
 Never claim you can manipulate the embedded third-party 360 tour; you can open it. No URLs, scripts or arbitrary browser commands in actions.
 The visitor can interrupt at any time. No more than 8 concise steps per response.`;
-  const response = await (options.fetcher ?? fetch)("https://api.openai.com/v1/responses", {
-    method: "POST", signal: options.signal,
-    headers: { Authorization: `Bearer ${options.apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: options.model || "gpt-4.1-mini", store: false, max_output_tokens: 3500,
-      instructions,
-      input: [{ role: "user", content: JSON.stringify({ ...input, verifiedKnowledge: knowledge, topicGuard: guard?.customerResponse, tools: TOOL_DESCRIPTORS }) }],
-      text: { format: { type: "json_schema", name: "concierge_presentation", strict: true, schema: OPENAI_PRESENTATION_SCHEMA } },
-    }),
+
+  const rawBase = (options.baseUrl || "https://api.openai.com/v1/responses").trim().replace(/\/+$/, "");
+  const isResponsesEndpoint = rawBase.endsWith("/responses");
+  const endpoint = isResponsesEndpoint ? rawBase : (rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`);
+
+  const userPayload = JSON.stringify({
+    ...input,
+    verifiedKnowledge: knowledge,
+    topicGuard: guard?.customerResponse,
+    tools: TOOL_DESCRIPTORS,
   });
-  if (!response.ok) throw new Error("OpenAI request failed");
-  const payload = await response.json() as { status?: string; output?: { type: string; content?: { type: string; text?: string }[] }[] };
-  if (payload.status !== "completed") throw new Error("Incomplete OpenAI response");
-  const text = payload.output?.filter(item => item.type === "message")
-    .flatMap(item => item.content ?? []).filter(item => item.type === "output_text").map(item => item.text ?? "").join("");
-  if (!text || text.length > 24000) throw new Error("Invalid OpenAI response");
-  const parsed = JSON.parse(text, (_key, value) => value === null ? undefined : value);
+
+  const body = isResponsesEndpoint
+    ? JSON.stringify({
+        model: options.model || "gpt-4.1-mini", store: false, max_output_tokens: 3500,
+        instructions,
+        input: [{ role: "user", content: userPayload }],
+        text: { format: { type: "json_schema", name: "concierge_presentation", strict: true, schema: OPENAI_PRESENTATION_SCHEMA } },
+      })
+    : JSON.stringify({
+        model: options.model || "qwen2.5:14b",
+        messages: [
+          { role: "system", content: instructions },
+          ...input.history.map(item => ({
+            role: item.author === "visitor" ? "user" as const : "assistant" as const,
+            content: item.text,
+          })),
+          { role: "user", content: userPayload },
+        ],
+        response_format: {
+          type: "json_object",
+          schema: OPENAI_PRESENTATION_SCHEMA,
+        },
+        max_tokens: 3500,
+      });
+
+  const response = await (options.fetcher ?? fetch)(endpoint, {
+    method: "POST", signal: options.signal,
+    headers: { Authorization: `Bearer ${options.apiKey || "ollama"}`, "Content-Type": "application/json" },
+    body,
+  });
+  if (!response.ok) throw new Error("AI request failed");
+  const payload = await response.json() as {
+    status?: string;
+    output?: { type: string; content?: { type: string; text?: string }[] }[];
+    choices?: { message?: { content?: string } }[];
+  };
+
+  let text = "";
+  if (Array.isArray(payload.choices) && payload.choices[0]?.message?.content) {
+    text = payload.choices[0].message.content;
+  } else if (payload.output) {
+    if (payload.status && payload.status !== "completed") throw new Error("Incomplete OpenAI response");
+    text = payload.output
+      .filter(item => item.type === "message")
+      .flatMap(item => item.content ?? [])
+      .filter(item => item.type === "output_text")
+      .map(item => item.text ?? "")
+      .join("");
+  } else {
+    throw new Error("Invalid AI response format");
+  }
+
+  if (!text || text.length > 24000) throw new Error("Invalid AI response content");
+  const trimmed = text.trim();
+  const cleaned = trimmed.startsWith("```")
+    ? trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim()
+    : trimmed;
+  const parsed = JSON.parse(cleaned, (_key, value) => value === null ? undefined : value);
   return PresentationDecisionSchema.parse(parsed);
 }
